@@ -1,0 +1,33 @@
+openapi: 3.1.0
+info:
+  title: Bad Method Example
+  version: 0.1.0
+paths:
+  /posts:
+    get:
+      summary: List posts but with a body (GET should not have requestBody)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: OK
+  /posts/{postId}:
+    parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Create post under specific id (missing 2xx response)
+      responses:
+        "500":
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                type: object

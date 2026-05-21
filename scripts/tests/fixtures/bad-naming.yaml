@@ -1,0 +1,17 @@
+openapi: 3.1.0
+info:
+  title: Bad Naming Example
+  version: 0.1.0
+paths:
+  /getPosts:
+    get:
+      summary: List posts (verb in path, violates naming rule)
+      responses:
+        "200":
+          description: OK
+  /createUser:
+    post:
+      summary: Create user (verb in path)
+      responses:
+        "201":
+          description: Created
