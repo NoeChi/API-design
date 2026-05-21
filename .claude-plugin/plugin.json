@@ -1,0 +1,13 @@
+{
+  "name": "api-design",
+  "version": "0.1.0",
+  "description": "Unified RESTful HTTP/JSON API design skill.",
+  "author": "Shane Chi",
+  "license": "MIT",
+  "skills": [
+    {
+      "name": "api-design",
+      "path": "../SKILL.md"
+    }
+  ]
+}
