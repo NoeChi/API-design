@@ -1,0 +1,374 @@
+### Blog API — REST Client 範例檔
+### 本檔示範部落格 API 的各項端點設計，包含分頁、自訂方法、長時間操作（LRO）與錯誤處理。
+
+@host = http://localhost:3000
+@apiVersion = v1
+
+# ============================================================
+# 文章（Post）資源
+# ============================================================
+
+### 1. 列出文章（含分頁）
+# 使用 cursor-based 分頁：pageSize 控制每頁筆數，
+# nextPageToken 由伺服器回傳，下一頁請求時帶入 pageToken 參數。
+GET {{host}}/posts?pageSize=20
+Accept: application/json
+
+# 範例回應：
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+#
+# {
+#   "posts": [
+#     {
+#       "id": "01HQZK3P8VWXY2N4R5T6U7V8W9",
+#       "title": "Introduction to REST API Design",
+#       "content": "REST stands for Representational State Transfer...",
+#       "authorId": "usr_01HQZK3P8A1B2C3D4E5F6G7H8",
+#       "status": "PUBLISHED",
+#       "tags": ["api", "rest", "design"],
+#       "publishedAt": "2026-05-01T08:00:00Z",
+#       "createdAt": "2026-04-30T12:00:00Z",
+#       "updatedAt": "2026-05-01T08:00:00Z"
+#     }
+#   ],
+#   "nextPageToken": "eyJsYXN0SWQiOiIwMUhRWksz..."
+# }
+
+###
+
+### 2. 列出文章（第二頁，帶入 nextPageToken）
+GET {{host}}/posts?pageSize=20&pageToken=eyJsYXN0SWQiOiIwMUhRWksz...
+Accept: application/json
+
+###
+
+### 3. 建立文章
+# 伺服器分配 ULID 作為 id，回傳 201 Created 及 Location 標頭。
+POST {{host}}/posts
+Content-Type: application/json
+Accept: application/json
+
+{
+  "title": "Understanding Idempotency in APIs",
+  "content": "Idempotency ensures that making the same request multiple times produces the same result...",
+  "authorId": "usr_01HQZK3P8A1B2C3D4E5F6G7H8",
+  "tags": ["api", "idempotency", "http"]
+}
+
+# 範例回應：
+# HTTP/1.1 201 Created
+# Location: /posts/01HQZK3P8VWXY2N4R5T6U7V8X0
+# Content-Type: application/json
+#
+# {
+#   "id": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#   "title": "Understanding Idempotency in APIs",
+#   "content": "Idempotency ensures that making the same request multiple times produces the same result...",
+#   "authorId": "usr_01HQZK3P8A1B2C3D4E5F6G7H8",
+#   "status": "DRAFT",
+#   "tags": ["api", "idempotency", "http"],
+#   "publishedAt": null,
+#   "createdAt": "2026-05-20T09:00:00Z",
+#   "updatedAt": "2026-05-20T09:00:00Z"
+# }
+
+###
+
+### 4. 讀取單篇文章
+GET {{host}}/posts/01HQZK3P8VWXY2N4R5T6U7V8X0
+Accept: application/json
+
+# 範例回應：
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+#
+# {
+#   "id": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#   "title": "Understanding Idempotency in APIs",
+#   "content": "Idempotency ensures that making the same request multiple times produces the same result...",
+#   "authorId": "usr_01HQZK3P8A1B2C3D4E5F6G7H8",
+#   "status": "DRAFT",
+#   "tags": ["api", "idempotency", "http"],
+#   "publishedAt": null,
+#   "createdAt": "2026-05-20T09:00:00Z",
+#   "updatedAt": "2026-05-20T09:00:00Z"
+# }
+
+###
+
+### 5. 部分更新文章（JSON Merge Patch）
+# RFC 7396 JSON Merge Patch：
+# - 提供的欄位會被更新（title）
+# - 值為 null 的欄位會被清除（tags 設為 null 表示清空）
+# - 未提及的欄位保持不變
+PATCH {{host}}/posts/01HQZK3P8VWXY2N4R5T6U7V8X0
+Content-Type: application/merge-patch+json
+Accept: application/json
+
+{
+  "title": "Understanding Idempotency in HTTP APIs",
+  "tags": null
+}
+
+# 範例回應：
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+#
+# {
+#   "id": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#   "title": "Understanding Idempotency in HTTP APIs",
+#   "content": "Idempotency ensures that making the same request multiple times produces the same result...",
+#   "authorId": "usr_01HQZK3P8A1B2C3D4E5F6G7H8",
+#   "status": "DRAFT",
+#   "tags": [],
+#   "publishedAt": null,
+#   "createdAt": "2026-05-20T09:00:00Z",
+#   "updatedAt": "2026-05-20T10:15:00Z"
+# }
+
+###
+
+### 6. 刪除文章
+# 成功刪除回傳 204 No Content，無回應主體。
+DELETE {{host}}/posts/01HQZK3P8VWXY2N4R5T6U7V8X0
+
+# 範例回應：
+# HTTP/1.1 204 No Content
+
+###
+
+# ============================================================
+# 自訂方法（Custom Methods）
+# ============================================================
+
+### 7. 發布文章（自訂方法 :publish）
+# 以冒號分隔的動詞後綴表示自訂動作，使用 POST。
+# 加入 Idempotency-Key 標頭確保重複提交安全性：
+# 相同 key 的請求伺服器只會執行一次。
+POST {{host}}/posts/01HQZK3P8VWXY2N4R5T6U7V8X0:publish
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: f47ac10b-58cc-4372-a567-0e02b2c3d479
+
+{}
+
+# 範例回應：
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+#
+# {
+#   "id": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#   "title": "Understanding Idempotency in HTTP APIs",
+#   "content": "Idempotency ensures that making the same request multiple times produces the same result...",
+#   "authorId": "usr_01HQZK3P8A1B2C3D4E5F6G7H8",
+#   "status": "PUBLISHED",
+#   "tags": [],
+#   "publishedAt": "2026-05-20T10:30:00Z",
+#   "createdAt": "2026-05-20T09:00:00Z",
+#   "updatedAt": "2026-05-20T10:30:00Z"
+# }
+
+###
+
+### 8. 匯出文章為 ZIP（長時間操作，LRO）
+# 觸發耗時任務時回傳 202 Accepted 而非等待完成。
+# 回應包含 Operation 物件與 Location 標頭，
+# 客戶端可輪詢 Location 所指的端點查詢進度。
+POST {{host}}/posts/01HQZK3P8VWXY2N4R5T6U7V8X0:exportZip
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+
+{
+  "format": "zip",
+  "includeAssets": true
+}
+
+# 範例回應：
+# HTTP/1.1 202 Accepted
+# Location: /operations/op_01HQZK5M2NOPQRSTUVWXYZ1234
+# Content-Type: application/json
+#
+# {
+#   "name": "op_01HQZK5M2NOPQRSTUVWXYZ1234",
+#   "done": false,
+#   "metadata": {
+#     "postId": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#     "type": "exportZip",
+#     "startedAt": "2026-05-20T10:35:00Z"
+#   },
+#   "result": null,
+#   "error": null
+# }
+
+###
+
+# ============================================================
+# 長時間操作（Long-Running Operations）
+# ============================================================
+
+### 9. 查詢操作狀態（進行中）
+# 輪詢操作狀態：done: false 表示尚未完成。
+# 建議使用 exponential backoff 策略避免過度輪詢。
+GET {{host}}/operations/op_01HQZK5M2NOPQRSTUVWXYZ1234
+Accept: application/json
+
+# 範例回應（進行中）：
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+#
+# {
+#   "name": "op_01HQZK5M2NOPQRSTUVWXYZ1234",
+#   "done": false,
+#   "metadata": {
+#     "postId": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#     "type": "exportZip",
+#     "startedAt": "2026-05-20T10:35:00Z",
+#     "progressPercent": 45
+#   },
+#   "result": null,
+#   "error": null
+# }
+
+###
+
+### 10. 查詢操作狀態（已完成）
+# done: true 且 result 包含操作結果（此例為下載 URL）。
+GET {{host}}/operations/op_01HQZK5M2NOPQRSTUVWXYZ1234
+Accept: application/json
+
+# 範例回應（已完成）：
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+#
+# {
+#   "name": "op_01HQZK5M2NOPQRSTUVWXYZ1234",
+#   "done": true,
+#   "metadata": {
+#     "postId": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#     "type": "exportZip",
+#     "startedAt": "2026-05-20T10:35:00Z",
+#     "completedAt": "2026-05-20T10:36:12Z",
+#     "progressPercent": 100
+#   },
+#   "result": {
+#     "downloadUrl": "https://storage.example.com/exports/post-01HQZK3P8VWXY2N4R5T6U7V8X0.zip",
+#     "expiresAt": "2026-05-21T10:36:12Z",
+#     "sizeBytes": 204800
+#   },
+#   "error": null
+# }
+
+###
+
+### 11. 取消操作（自訂方法 :cancel）
+POST {{host}}/operations/op_01HQZK5M2NOPQRSTUVWXYZ1234:cancel
+Content-Type: application/json
+Accept: application/json
+
+{}
+
+# 範例回應：
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+#
+# {
+#   "name": "op_01HQZK5M2NOPQRSTUVWXYZ1234",
+#   "done": true,
+#   "metadata": {
+#     "postId": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#     "type": "exportZip",
+#     "startedAt": "2026-05-20T10:35:00Z",
+#     "cancelledAt": "2026-05-20T10:35:30Z"
+#   },
+#   "result": null,
+#   "error": {
+#     "code": 1,
+#     "message": "Operation cancelled by user",
+#     "status": "CANCELLED"
+#   }
+# }
+
+###
+
+# ============================================================
+# 留言（Comment）子資源
+# ============================================================
+
+### 12. 列出文章的留言（含分頁）
+# 留言是 Post 的子資源，路徑體現父子關係。
+GET {{host}}/posts/01HQZK3P8VWXY2N4R5T6U7V8X0/comments?pageSize=10
+Accept: application/json
+
+# 範例回應：
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+#
+# {
+#   "comments": [
+#     {
+#       "id": "cmt_01HQZK9R3STUVWXYZ1234ABCDE",
+#       "postId": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#       "authorId": "usr_01HQZK3P8B9C8D7E6F5G4H3I2",
+#       "content": "Great article! Very clear explanation of idempotency.",
+#       "createdAt": "2026-05-20T11:00:00Z"
+#     }
+#   ],
+#   "nextPageToken": null
+# }
+
+###
+
+### 13. 新增留言至文章
+POST {{host}}/posts/01HQZK3P8VWXY2N4R5T6U7V8X0/comments
+Content-Type: application/json
+Accept: application/json
+
+{
+  "authorId": "usr_01HQZK3P8B9C8D7E6F5G4H3I2",
+  "content": "This is exactly what I needed to understand LRO patterns. Thank you!"
+}
+
+# 範例回應：
+# HTTP/1.1 201 Created
+# Location: /posts/01HQZK3P8VWXY2N4R5T6U7V8X0/comments/cmt_01HQZK9S4TUVWXYZ2345BCDEF
+# Content-Type: application/json
+#
+# {
+#   "id": "cmt_01HQZK9S4TUVWXYZ2345BCDEF",
+#   "postId": "01HQZK3P8VWXY2N4R5T6U7V8X0",
+#   "authorId": "usr_01HQZK3P8B9C8D7E6F5G4H3I2",
+#   "content": "This is exactly what I needed to understand LRO patterns. Thank you!",
+#   "createdAt": "2026-05-20T11:05:00Z"
+# }
+
+###
+
+# ============================================================
+# 錯誤處理（Problem Details, RFC 9457）
+# ============================================================
+
+### 14. 讀取不存在的文章（404 錯誤示範）
+# 錯誤回應遵循 RFC 9457 Problem Details 格式：
+# - type：機器可讀的錯誤類型 URI
+# - title：人類可讀的錯誤標題
+# - status：HTTP 狀態碼
+# - detail：本次錯誤的具體說明
+# - instance：本次請求的唯一識別 URI，便於追蹤
+GET {{host}}/posts/nonexistent
+Accept: application/json
+
+# 範例回應：
+# HTTP/1.1 404 Not Found
+# Content-Type: application/problem+json
+#
+# {
+#   "type": "https://api.example.com/problems/not-found",
+#   "title": "Resource Not Found",
+#   "status": 404,
+#   "detail": "Post with id 'nonexistent' does not exist.",
+#   "instance": "/posts/nonexistent"
+# }
+
+###
